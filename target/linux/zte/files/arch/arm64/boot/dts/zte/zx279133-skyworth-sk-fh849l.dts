@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Device Tree for Skyworth SK-FH849L (China Mobile FTTR main ONU,
+ * ZX279133 + MT7916AN + RTL8221B, 512 MiB DDR, 256 MiB SPI-NAND)
+ *
+ * Board facts taken from the live unit:
+ *  - ZX279133 (dual Cortex-A53), 512 MiB DDR, MT7916AN Wi-Fi 6 (dual PCIe HIF)
+ *  - 1x 2.5GbE RTL8221B-VB-CG on XMAC0 (C45 @ MDIO1 PHY 5, phy id 0x001cc849)
+ *    + 3x 1GbE on SMAC1..3 (MDIO0 PHY 11..13) -> lan2..lan4
+ *  - 2 MiB `boot` partition holds the vendor Stage-2 loader; this board is
+ *    driven by ZWRT U-Boot (slots A/B at 0x100000/0x140000), and the firmware
+ *    slot imported here is `kernel` @0x02500000, loaded as a plain FIT.
+ *  - The OEM `kernel0` span (0x02000000 + 35 MiB: 4 MiB FIT + 16 MiB squashfs
+ *    rootfs + padding) is reclaimed as the shared dynamic UBI
+ *    ("ubi0:rootfs" + "ubi0:rootfs_data").
+ *  - Front panel LEDs and buttons were measured one by one on live hardware
+ *    through the vendor Stage-2 control FDT (sky_valied_vid = 0x24) and
+ *    confirmed visually, so the whole table below is authoritative.
+ *
+ * Note: the 2.5G RTL8221B SerDes <-> XPCS0 pairing is still being debugged
+ * (lan1 reports a carrier, but no frames pass). See the lan1 issue report
+ * referenced in the pull request: lan2..lan4, PON, Wi-Fi and USB are fine.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+#include "zx279133-xgpon-onu.dtsi"
+
+/ {
+	model = "Skyworth SK-FH849L";
+	compatible = "skyworth,sk-fh849l", "zte,zx279133";
+
+	aliases {
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_power;
+	};
+
+	reserved-memory {
+		/* Dedicated 32 MiB Wi-Fi WOE offload region. */
+		woe_ddr_reserved: buffer@93000000 {
+			reg = <0x0 0x93000000 0x0 0x02000000>;
+			no-map;
+		};
+
+		/* EL3 Secure Monitor / PSCI resident region. */
+		secmon_reserved: buffer@9ff70000 {
+			reg = <0x0 0x9ff70000 0x0 0x00090000>;
+			no-map;
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		button-reset {
+			label = "reset";
+			gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+			debounce-interval = <60>;
+		};
+
+		button-wps {
+			label = "wps";
+			gpios = <&gpio1 9 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_WPS_BUTTON>;
+			debounce-interval = <60>;
+		};
+
+		button-wlan {
+			label = "wlan";
+			gpios = <&gpio1 12 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_WLAN>;
+			debounce-interval = <60>;
+		};
+	};
+
+	/*
+	 * Panel LED map (measured on live hardware, all active low):
+	 *   power gpio0.3 | pon gpio1.5  | los gpio1.6 (red) | net gpio1.8
+	 *   olt   gpio1.4 | wlan gpio1.0 | wps gpio2.6       | usb gpio2.7
+	 *   phone gpio4.1 | lan1..4 gpio4.2..4.5
+	 */
+	leds {
+		compatible = "gpio-leds";
+
+		led_power: led-power {
+			function = LED_FUNCTION_POWER;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio0 3 GPIO_ACTIVE_LOW>;
+			default-state = "on";
+		};
+
+		led-pon {
+			function = "pon";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-los {
+			function = "los";
+			color = <LED_COLOR_ID_RED>;
+			gpios = <&gpio1 6 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-net {
+			function = "net";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio1 8 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-olt {
+			function = "olt";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio1 4 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-wlan {
+			function = LED_FUNCTION_WLAN;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-wps {
+			function = LED_FUNCTION_WPS;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio2 6 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-usb1 {
+			function = LED_FUNCTION_USB;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio2 7 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "usbport";
+			trigger-sources = <&usb2_port1>, <&usb3_port1>;
+			default-state = "off";
+		};
+
+		led-phone1 {
+			function = "phone";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio4 1 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-lan1 {
+			function = "lan1";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio4 2 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-lan2 {
+			function = "lan2";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio4 3 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-lan3 {
+			function = "lan3";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio4 4 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-lan4 {
+			function = "lan4";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio4 5 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+	};
+};
+
+/* Second USB 3.1 xHCI controller (&usb3 already enabled by the template). */
+&usb2 {
+	status = "okay";
+};
+
+/* Keep only p0-13 on PWM so the panel LED GPIO block stays usable. */
+&pwm_pins {
+	pins = "p0-13";
+};
+
+/*
+ * Realtek RTL8221B-VB-CG C45 2.5G PHY at MDIO1 address 5 (live phy id
+ * 0x001cc849, read back by the bootloader as "RTL8221B@0x5").
+ */
+&mdio1 {
+	status = "okay";
+
+	rtl8221b: ethernet-phy@5 {
+		compatible = "ethernet-phy-ieee802.3-c45";
+		reg = <0x5>;
+	};
+};
+
+/* Inherit the template's 2500base-x / xpcs0 / uni_serdes wiring for &nppt;
+ * xpcs1 is disabled and must not be referenced. */
+&nppt {
+	label = "lan1";
+	phy-handle = <&rtl8221b>;
+};
+
+&direct_ge_ports {
+	port@1 {
+		label = "lan2";
+	};
+
+	port@2 {
+		label = "lan3";
+	};
+
+	port@3 {
+		label = "lan4";
+	};
+};
+
+/* BOSA laser TX power-down / RX_LOS, same pad layout as the sibling boards. */
+&pon_port {
+	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+	opsd-gpios = <&gpio2 1 GPIO_ACTIVE_LOW>;
+};
+
+&spifc {
+	spi-max-frequency = <50000000>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		partitions-only;
+		spi-max-frequency = <50000000>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			/* Vendor Stage-2 loader + ZWRT U-Boot slots A/B. */
+			partition@0 {
+				label = "boot";
+				reg = <0x00000000 0x00200000>;
+				read-only;
+			};
+
+			/*
+			 * OEM kernel0 span (4 MiB FIT + 16 MiB squashfs rootfs,
+			 * padded to 35 MiB) reclaimed as the shared dynamic UBI.
+			 */
+			partition@200000 {
+				compatible = "linux,ubi";
+				label = "ubi";
+				reg = <0x00200000 0x02300000>;
+			};
+
+			/* ZWRT firmware slot, loaded by the ZWRT bootloader as a FIT. */
+			partition@2500000 {
+				label = "kernel";
+				reg = <0x02500000 0x02300000>;
+			};
+
+			/* UpModeInfo/BootImageNum + ZXICVID. */
+			partition@4800000 {
+				label = "others";
+				reg = <0x04800000 0x00100000>;
+				read-only;
+			};
+
+			/* Primary TAGH0201 paramtag (MAC, PON SN, model). */
+			partition@4900000 {
+				label = "parameter tags";
+				reg = <0x04900000 0x00300000>;
+				read-only;
+			};
+
+			/* Preserved JFFS2: BOSA LUT backups. */
+			partition@4c00000 {
+				label = "usercfg";
+				reg = <0x04c00000 0x00800000>;
+				read-only;
+			};
+
+			/* Preserved JFFS2 (/important_bak). */
+			partition@5400000 {
+				label = "middleware";
+				reg = <0x05400000 0x00400000>;
+				read-only;
+			};
+
+			/* Preserved JFFS2: BOSA calibration LUTs + Wi-Fi EEPROM. */
+			partition@5800000 {
+				label = "wlan";
+				reg = <0x05800000 0x00400000>;
+				read-only;
+			};
+
+			partition@5c00000 {
+				label = "phoneapp0";
+				reg = <0x05c00000 0x00200000>;
+				read-only;
+			};
+
+			partition@5e00000 {
+				label = "phoneapp1";
+				reg = <0x05e00000 0x00200000>;
+				read-only;
+			};
+
+			partition@6000000 {
+				label = "osgi0";
+				reg = <0x06000000 0x01e00000>;
+				read-only;
+			};
+
+			partition@7e00000 {
+				label = "osgi1";
+				reg = <0x07e00000 0x01e00000>;
+				read-only;
+			};
+
+			partition@9c00000 {
+				label = "plugin_data";
+				reg = <0x09c00000 0x06000000>;
+				read-only;
+			};
+
+			partition@fc00000 {
+				label = "awifi";
+				reg = <0x0fc00000 0x00400000>;
+				read-only;
+			};
+		};
+	};
+};
+
+&pinctrl {
+	zte,pad-cfg = <0x58 0x228420a2>;
+};
+
+&msi0 {
+	status = "okay";
+};
+
+&pcie0 {
+	status = "okay";
+};
+
+&msi1 {
+	status = "okay";
+};
+
+&pcie1 {
+	status = "okay";
+};
+
+&woe {
+	memory-region = <&woe_ddr_reserved>;
+	status = "okay";
+};
